@@ -1,0 +1,718 @@
+{
+  "name": "Seedance | Review before full HD",
+  "active": false,
+  "nodes": [
+    {
+      "id": "561b46a1-10ed-4009-b799-17961e689541",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "26a4c871-57d5-40a1-83fd-c07589eb8322",
+      "name": "Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{\n  model:'seedance-2.5', duration:5, aspect_ratio:'9:16', resolution:'480p',\n  prompt:'Slow push toward a ceramic coffee cup in morning light. Steam rises. No text.'\n}}];"
+      }
+    },
+    {
+      "id": "8934efe0-9860-4010-83bc-fc1d7628d843",
+      "name": "Draft Submit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/video/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "956ca524-9487-4fdd-8f47-ea4121ef682b",
+      "name": "Draft Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "webhookId": "46a49a37-139b-4a9c-8b84-73df6d4dfd55"
+    },
+    {
+      "id": "201c70e1-4352-470f-bda1-158fb0d10710",
+      "name": "Draft Poll",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://cliprelayai.com/v1/tasks/' + encodeURIComponent($json.id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "63563b9c-b070-4b8a-bab6-35fd60a6a49f",
+      "name": "Draft Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst id = $('Draft Submit').first().json.id;\nif (!id || r.id !== id) throw Error('Task ID mismatch. Inspect Submit.');\nif (!['completed','failed','in_progress'].includes(r.status)) throw Error('Unknown state. Check task ' + id);\nif (r.status === 'in_progress' && $runIndex >= 59) throw Error('Poll limit. Check existing task ' + id);\nif (r.status === 'completed' && !String(r.video_url).startsWith('https://cliprelayai.com/v1/videos/' + encodeURIComponent(id) + '/content?')) throw Error('Unexpected download URL');\nreturn [{json:r}];"
+      }
+    },
+    {
+      "id": "f6aa4730-ecaf-446a-9553-5a3fa339d000",
+      "name": "Draft Completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6d7a601b-2767-466e-be82-3fd645ec16ac",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e9cab80b-d6e0-470e-84c9-f2f5212c49eb",
+      "name": "Draft Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7541d2a3-7439-44d7-b0f6-9c9737c911c5",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8281575d-4426-468e-bf1f-65b96d1815b8",
+      "name": "Draft Refund record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        220
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{json:{id:r.id,status:'failed',refund_status:r.refund_status || 'unknown',\n  message:r.refund_status === 'refunded' ? '100% automatic refund confirmed' : 'Full refund unconfirmed. Check the ledger.'}}];"
+      }
+    },
+    {
+      "id": "bc97ea4c-5ec9-4f31-8582-ed035cae18d8",
+      "name": "Review details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e20cde70-05e2-4693-8833-135ea5bca5ef",
+              "name": "approval_url",
+              "type": "string",
+              "value": "={{ $execution.resumeUrl }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "dc055c6b-a6a6-457c-9e3e-0b9a750bafc9",
+      "name": "Reviewer POST",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "incomingAuthentication": "headerAuth",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": 12,
+        "resumeUnit": "hours",
+        "options": {}
+      },
+      "webhookId": "27c059fd-6bd7-4310-847a-7764dd3e7ed3"
+    },
+    {
+      "id": "789255a6-59b3-4117-b590-db20ec7636f9",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f12da0f9-918e-4645-8bff-6818ac7c9a59",
+              "leftValue": "={{ $json.body?.decision === 'approve' && $json.body?.task_id === $('Review details').first().json.id ? 'yes' : 'no' }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ddab6a6f-9549-40ff-8ef4-0c7d8078e65f",
+      "name": "Final Submit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/video/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ ...$('Brief').first().json, resolution: '1080p' }) }}",
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "0ec77c64-6f9a-4c19-96ae-f092a656ed62",
+      "name": "Final Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "webhookId": "c1da45a9-40ce-43d0-bbb5-f5cf0d5fa82a"
+    },
+    {
+      "id": "88303965-5705-4c27-a6c3-4b3346eb166f",
+      "name": "Final Poll",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://cliprelayai.com/v1/tasks/' + encodeURIComponent($json.id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "f617b7f7-1e17-461b-8088-c26c0880eafb",
+      "name": "Final Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst id = $('Final Submit').first().json.id;\nif (!id || r.id !== id) throw Error('Task ID mismatch. Inspect Submit.');\nif (!['completed','failed','in_progress'].includes(r.status)) throw Error('Unknown state. Check task ' + id);\nif (r.status === 'in_progress' && $runIndex >= 59) throw Error('Poll limit. Check existing task ' + id);\nif (r.status === 'completed' && !String(r.video_url).startsWith('https://cliprelayai.com/v1/videos/' + encodeURIComponent(id) + '/content?')) throw Error('Unexpected download URL');\nreturn [{json:r}];"
+      }
+    },
+    {
+      "id": "9e821cca-c100-4361-8a79-78dd3a71c611",
+      "name": "Final Completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "aee5fc50-3726-4fc2-a932-47fbe81201de",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "df003370-1c4c-4bd1-900c-b7be60a2f590",
+      "name": "Final Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3840,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b126918c-0ab0-4b11-a41a-b47dcc73d4de",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8c6ab84e-2b7f-4b53-a894-2bf33f94800f",
+      "name": "Final Refund record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        220
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{json:{id:r.id,status:'failed',refund_status:r.refund_status || 'unknown',\n  message:r.refund_status === 'refunded' ? '100% automatic refund confirmed' : 'Full refund unconfirmed. Check the ledger.'}}];"
+      }
+    },
+    {
+      "id": "7369ad86-f910-4fa3-b84c-68e72075d7c0",
+      "name": "Download MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.video_url }}",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "19eb055a-7276-44ea-8cf0-65d6edddf45a",
+      "name": "No final render",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        220
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{status:'not_approved'}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief": {
+      "main": [
+        [
+          {
+            "node": "Draft Submit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Submit": {
+      "main": [
+        [
+          {
+            "node": "Draft Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Wait": {
+      "main": [
+        [
+          {
+            "node": "Draft Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Poll": {
+      "main": [
+        [
+          {
+            "node": "Draft Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Check": {
+      "main": [
+        [
+          {
+            "node": "Draft Completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Completed?": {
+      "main": [
+        [
+          {
+            "node": "Review details",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Failed?": {
+      "main": [
+        [
+          {
+            "node": "Draft Refund record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review details": {
+      "main": [
+        [
+          {
+            "node": "Reviewer POST",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reviewer POST": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Final Submit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No final render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Submit": {
+      "main": [
+        [
+          {
+            "node": "Final Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Wait": {
+      "main": [
+        [
+          {
+            "node": "Final Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Poll": {
+      "main": [
+        [
+          {
+            "node": "Final Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Check": {
+      "main": [
+        [
+          {
+            "node": "Final Completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Completed?": {
+      "main": [
+        [
+          {
+            "node": "Download MP4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Failed?": {
+      "main": [
+        [
+          {
+            "node": "Final Refund record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

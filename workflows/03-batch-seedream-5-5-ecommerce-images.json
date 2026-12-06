@@ -1,0 +1,235 @@
+{
+  "name": "Seedream | Catalog batch",
+  "active": false,
+  "nodes": [
+    {
+      "id": "3461159f-47f2-425b-9372-059bddf9f96e",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "6f739e2e-5d8b-45ee-82d9-0e31912e1a76",
+      "name": "Read rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "42de2962-6c75-4186-8be7-de39e75a9de0",
+      "name": "Batch POST",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        220
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cliprelay-catalog",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "0c478bc4-5ffb-4ceb-93d7-be619b9f4784"
+    },
+    {
+      "id": "bd543ba6-3984-45f5-a9c2-c3b68b6973ec",
+      "name": "Validate batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.all();\nconst webhook = Object.hasOwn(input[0].json,'body');\nconst rows = webhook ? input[0].json.body?.rows : input.map(i=>i.json);\nif (!Array.isArray(rows) || !rows.length || rows.length > 20) throw Error('Supply 1 to 20 rows');\nreturn rows.map((r,i)=>{\n  const resolution = String(r.resolution || '1k').toLowerCase();\n  if (typeof r.prompt !== 'string' || !r.prompt.trim() || r.prompt.length > 3000 || !['1k','2k'].includes(resolution)) throw Error('Invalid row ' + (i+1));\n  return {json:{sku:String(r.sku || i+1),prompt:r.prompt.trim(),resolution},pairedItem:{item:webhook?0:i}};\n});"
+      }
+    },
+    {
+      "id": "fb3aa77a-b2b0-41bf-87cb-71fb1828c8a6",
+      "name": "One row",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "f3319d90-2649-4ffe-b5a4-b95a3772feba",
+      "name": "Generate image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/images/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({model:'seedream-5.5',prompt:$json.prompt,resolution:$json.resolution,aspect_ratio:'1:1',n:1,response_format:'url'}) }}",
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "f72bca83-ebf5-408a-97fc-0ba7a529f7e9",
+      "name": "Results",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "40ed1fc3-fec9-40a0-9de6-a4ef81c48e06",
+      "name": "Image record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        220
+      ],
+      "parameters": {
+        "jsCode": "const url = $input.first().json.data?.[0]?.url;\nif (!url) throw Error('No image URL. Inspect this row before retrying.');\nreturn [{json:{...$('One row').first(1, $runIndex).json, url}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Read rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read rows": {
+      "main": [
+        [
+          {
+            "node": "Validate batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate batch": {
+      "main": [
+        [
+          {
+            "node": "One row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One row": {
+      "main": [
+        [
+          {
+            "node": "Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch POST": {
+      "main": [
+        [
+          {
+            "node": "Validate batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate image": {
+      "main": [
+        [
+          {
+            "node": "Image record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image record": {
+      "main": [
+        [
+          {
+            "node": "One row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

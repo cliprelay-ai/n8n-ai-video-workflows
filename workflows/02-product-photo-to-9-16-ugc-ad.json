@@ -1,0 +1,402 @@
+{
+  "name": "Product photo | Vertical ad",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b0da5fa1-e244-4af3-9a5e-0d3a453811d8",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a2e69c5b-18fb-4b93-b12c-a9501d7feaaa",
+      "name": "Product",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const image = ''; // Paste one public HTTPS product photo URL.\nconst model = 'seedance-2.5'; // Or kling-4.0\nconst facts = 'Ceramic mug with a wide handle';\nif (!image.startsWith('https://') || !facts.trim() || !['seedance-2.5','kling-4.0'].includes(model)) throw Error('Configure Product first');\nreturn [{json:{image,model,facts}}];"
+      }
+    },
+    {
+      "id": "b95f2e82-05fb-4c2d-8e59-a10c26e1d423",
+      "name": "Storyboard",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({model:'deepseek-v4.1-flash',stream:false,messages:[\n{role:'system',content:'Write only a vertical 5-second UGC video prompt. Start on the supplied product photo. Time two handheld shots, demonstrate one visible feature and end on the product. Preserve label, shape and color. No invented claims, testimonials or overlays.'},\n{role:'user',content:$json.facts}]}) }}",
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "7887645b-f96b-4c41-8978-6289e0eed970",
+      "name": "Ad brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const p = $('Product').first().json;\nconst prompt = $input.first().json.choices?.[0]?.message?.content;\nif (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 3000) throw Error('Invalid storyboard');\nreturn [{json:{prompt, model:p.model, mode:'frames', first_frame_url:p.image, aspect_ratio:'9:16', duration:5,resolution:'720p'}}];"
+      }
+    },
+    {
+      "id": "9e2d041b-b40e-4b73-9d58-d56002823819",
+      "name": "Submit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://cliprelayai.com/v1/video/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "d5674b98-364d-4b80-9a40-bf2c1dafdeb4",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "webhookId": "0ca08307-ba84-4a83-b07c-e230c32ef6bc"
+    },
+    {
+      "id": "4925d278-c8e6-4df8-8e89-72b66ea5f0ae",
+      "name": "Poll",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://cliprelayai.com/v1/tasks/' + encodeURIComponent($json.id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CLIPRELAY_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 600000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "70cfeebd-99ce-401d-9fb0-4e81c521ba49",
+      "name": "Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst id = $('Submit').first().json.id;\nif (!id || r.id !== id) throw Error('Task ID mismatch. Inspect Submit.');\nif (!['completed','failed','in_progress'].includes(r.status)) throw Error('Unknown state. Check task ' + id);\nif (r.status === 'in_progress' && $runIndex >= 59) throw Error('Poll limit. Check existing task ' + id);\nif (r.status === 'completed' && !String(r.video_url).startsWith('https://cliprelayai.com/v1/videos/' + encodeURIComponent(id) + '/content?')) throw Error('Unexpected download URL');\nreturn [{json:r}];"
+      }
+    },
+    {
+      "id": "38e553c8-a680-44ed-980d-1bf5bebb5f4c",
+      "name": "Completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cfc935ef-797e-4d37-90f5-4002d573bd96",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0a5e51ff-1540-4a92-8a6c-5c688fd26140",
+      "name": "Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6ee4df17-3180-42ce-baf2-aa13cc492c63",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "46109228-b3df-4142-b442-0fb2a6ce426f",
+      "name": "Refund record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        220
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{json:{id:r.id,status:'failed',refund_status:r.refund_status || 'unknown',\n  message:r.refund_status === 'refunded' ? '100% automatic refund confirmed' : 'Full refund unconfirmed. Check the ledger.'}}];"
+      }
+    },
+    {
+      "id": "81f2b055-cf66-4833-b83e-ccc676b0e6f8",
+      "name": "Download MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.video_url }}",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product": {
+      "main": [
+        [
+          {
+            "node": "Storyboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Storyboard": {
+      "main": [
+        [
+          {
+            "node": "Ad brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ad brief": {
+      "main": [
+        [
+          {
+            "node": "Submit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll": {
+      "main": [
+        [
+          {
+            "node": "Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check": {
+      "main": [
+        [
+          {
+            "node": "Completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Completed?": {
+      "main": [
+        [
+          {
+            "node": "Download MP4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed?": {
+      "main": [
+        [
+          {
+            "node": "Refund record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
