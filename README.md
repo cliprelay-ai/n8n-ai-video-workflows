@@ -104,3 +104,9 @@ For 04, a 5-second draft is **$0.43**. Approval adds **$2.35**, bringing the tot
 ## Offline verification
 
 Run `node validate.mjs` with Node.js 22+ from the repository root. No dependencies, network, credentials or credits are required. The script checks the shipped graph, paths, environment references and fixture responses, including refund, timeout and rejection paths. It executes embedded JavaScript, so use trusted files only. It does not start n8n or verify live credentials or media generation.
+
+## Related ClipRelay Repositories
+
+[ClipRelay AI](https://cliprelayai.com) · [GitHub organization](https://github.com/cliprelay-ai)
+
+[Remote MCP](https://github.com/cliprelay-ai/cliprelay-ai-mcp) · [Brand knowledge base](https://github.com/cliprelay-ai/brand-knowledge-base) · [Seedance 2.5](https://github.com/cliprelay-ai/seedance-2-5-api-starter) · [Kling 4.0](https://github.com/cliprelay-ai/kling-4-0-api-starter) · [Claude Code](https://github.com/cliprelay-ai/claude-code-gateway-setup) · [ComfyUI](https://github.com/cliprelay-ai/cliprelay-comfyui-nodes)
